@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Parallel File Search Simulator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap">
+<style>
+:root {
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  --bg: #080818; --panel: #120c28; --field: #0c081c; --line: #28143f;
+  --violet: #961ee6; --accent: #c850ff; --blue: #00d2ff; --text: #e6e6ff;
+  --dim: #7a6fa0; --red: #ff4646; --green: #3cdc78; --orange: #ffa028;
+  color-scheme: dark;
+}
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; line-height: 1.4; }
+header { padding: 18px 20px 4px; }
+h1 { padding-right: 40px; margin: 0; font-size: 20px; font-weight: 600; color: var(--accent); }
+header p { margin: 2px 0 0; color: var(--dim); }
+main { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 12px; padding: 12px 20px 24px; max-width: 1400px; margin: 0 auto; }
+@media (max-width: 860px) { main { grid-template-columns: 1fr; padding: 12px; } }
+.col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+.group { margin-bottom: 12px; }
+.group > .cap { color: var(--dim); font-size: 12px; margin-bottom: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+button { font: inherit; color: var(--dim); background: #280a3c; border: 1px solid #50466e; border-radius: 8px; padding: 6px 12px; cursor: pointer; min-height: 30px; }
+button:hover { color: var(--blue); border-color: var(--violet); background: #281046; }
+button.on { color: var(--text); background: #6414b4; border-color: var(--accent); }
+button.big { min-height: 38px; padding: 8px 14px; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+input { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; min-width: 0; }
+input:focus { border-color: var(--blue); }
+.chip { padding: 3px 10px; min-height: 26px; font-size: 12px; }
+.hint { color: var(--dim); font-size: 12px; margin: 10px 0 0; }
+.result { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); min-height: 64px; }
+.result b { color: var(--accent); font-weight: 500; }
+.tbar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--dim); font-size: 12px; align-items: center; }
+.legend i { display: inline-block; width: 14px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: 2px; }
+#clock { font-size: 18px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.wrap { overflow-x: auto; }
+canvas { display: block; }
+#hover { min-height: 20px; color: var(--dim); font-size: 12px; margin-top: 4px; }
+table { width: 100%; border-collapse: collapse; min-width: 340px; }
+th { text-align: left; font-weight: 400; color: var(--dim); font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+td { padding: 4px 6px; font-variant-numeric: tabular-nums; vertical-align: top; }
+tr:nth-child(even) td { background: #0e081c; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.bar { height: 6px; background: #1b1130; border-radius: 3px; overflow: hidden; margin-top: 5px; min-width: 50px; }
+.bar > span { display: block; height: 100%; }
+.bottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 1100px) { .bottom { grid-template-columns: 1fr; } }
+h2 { font-size: 13px; font-weight: 500; color: var(--dim); margin: 0 0 8px; }
+#log { height: 190px; overflow-y: auto; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; line-height: 1.55; }
+#log div { white-space: pre-wrap; word-break: break-word; }
+.k-match { color: var(--green); } .k-mpi { color: var(--blue); } .k-sys { color: var(--dim); } .k-done { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Parallel file search simulator</h1>
+  <p>MPI ranks split the directory tree, OpenMP threads scan files inside each rank. Timings are abstract ticks, not benchmarks.</p>
+</header>
+<main>
+  <div class="col">
+    <section class="panel" aria-label="Controls">
+      <div class="group"><div class="cap">MPI ranks (nodes)</div><div class="row" id="ranks"></div></div>
+      <div class="group"><div class="cap">OpenMP threads per rank</div><div class="row" id="threads"></div></div>
+      <div class="group"><div class="cap">Directory distribution</div><div class="row" id="dist"></div></div>
+      <div class="group">
+        <label class="cap" for="pat" style="display:block">Search text</label>
+        <input id="pat" type="text" value="TODO" spellcheck="false" autocomplete="off" maxlength="24">
+        <div class="row" id="presets" style="margin-top:6px"></div>
+      </div>
+      <div class="row">
+        <button class="big" id="play">Play</button>
+        <button class="big" id="restart">Restart</button>
+        <button class="big" id="finish">Skip to end</button>
+      </div>
+      <div class="row" id="speeds" style="margin-top:8px"><span style="color:var(--dim);font-size:12px">Speed</span></div>
+      <p class="hint" id="desc"></p>
+      <div class="result" id="result" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="panel" aria-label="Timeline">
+      <div class="tbar">
+        <div class="legend">
+          <span><i style="background:#00d2ff"></i>Scan file</span>
+          <span><i style="background:repeating-linear-gradient(135deg,#00d2ff 0 2px,#140a24 2px 5px)"></i>getdents64</span>
+          <span><i style="background:#fff;width:8px;border-radius:50%"></i>Match</span>
+          <span><i style="background:#e6e6ff;width:8px;transform:rotate(45deg)"></i>MPI message</span>
+        </div>
+        <div id="clock">t = 0 / 0</div>
+      </div>
+      <div class="wrap"><canvas id="cv"></canvas></div>
+      <div id="hover">Hover a block to see what that thread was doing.</div>
+    </section>
+    <div class="bottom">
+      <section class="panel" aria-label="Ranks"><h2>Ranks</h2>
+        <div class="wrap"><table><thead><tr><th>Rank</th><th>Directories</th><th>Files</th><th>Matches</th><th>Busy</th></tr></thead><tbody id="rk"></tbody></table></div>
+      </section>
+      <section class="panel" aria-label="Event log"><h2>Event log</h2><div id="log"></div></section>
+    </div>
+  </div>
+</main>
+
+<script>
+(function () {
+  var RC = ["#00d2ff", "#b428ff", "#ff50a0", "#3cdc78"];
+  var SPEEDS = [0.5, 1, 2, 4, 8];
+  var TICKS_PER_SEC = 12;
+  var LAT = 1;
+
+  /* ---------- virtual file tree (fixed, deterministic) ---------- */
+  function rng(seed) {
+    return function () {
+      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+      var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  var R = rng(11);
+  var WORDS = ["main", "init", "alloc", "queue", "hash", "parse", "lock", "cache", "sched", "irq", "buf", "pool", "list", "tree", "stat", "sync"];
+  var SPEC = [
+    ["src", [["core", 7], ["util", 4]], 5], ["include", [["sys", 5]], 6],
+    ["lib", [["crypto", 6], ["math", 4], ["io", 5]], 3], ["docs", [], 4],
+    ["tests", [["unit", 6], ["e2e", 3]], 2], ["drivers", [["net", 9], ["gpu", 8], ["usb", 6]], 4],
+    ["net", [["tcp", 6], ["udp", 4]], 3], ["fs", [["ext4", 7], ["fat", 3]], 5]
+  ];
+  var TOTAL_FILES = 0;
+  function mkFiles(dir, n) {
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var w = WORDS[Math.floor(R() * WORDS.length)];
+      out.push({ path: dir + "/" + w + "_" + i + (R() < 0.6 ? ".c" : ".h"), size: 1 + Math.floor(R() * 6) });
+      TOTAL_FILES++;
+    }
+    return out;
+  }
+  var TOPS = SPEC.map(function (s) {
+    var p = "/" + s[0];
+    return {
+      name: s[0], path: p, files: mkFiles(p, s[2]),
+      subs: s[1].map(function (sb) { var sp = p + "/" + sb[0]; return { name: sb[0], path: sp, files: mkFiles(sp, sb[1]) }; })
+    };
+  });
+
+  function hash(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function matchesFor(path, pat) {
+    var h = hash(path + "|" + pat);
+    return h % 5 === 0 ? ((h >>> 8) % 4) + 1 : 0;
+  }
+  function fileTask(f, pat) { return { type: "file", path: f.path, cost: f.size, matches: matchesFor(f.path, pat) }; }
+  function dirTask(d, pat) {
+    var kids = d.files.map(function (f) { return fileTask(f, pat); });
+    (d.subs || []).forEach(function (s) { kids.push(dirTask(s, pat)); });
+    return { type: "dir", path: d.path, cost: 2, children: kids };
+  }
+
+  /* ---------- simulation ---------- */
+  function simulate(nR, nT, dyn, pat) {
+    var tops = TOPS.map(function (t) { return { name: t.name, task: dirTask(t, pat) }; });
+    var ranks = [], i, j;
+    for (i = 0; i < nR; i++) { var thr = []; for (j = 0; j < nT; j++) thr.push({ cur: null, end: 0 }); ranks.push({ q: [], thr: thr, pending: false }); }
+    function weight(task) { return task.cost + (task.children || []).reduce(function (a, c) { return a + weight(c); }, 0); }
+    var units = [];
+    TOPS.forEach(function (t) {
+      units.push({ name: t.name, task: dirTask({ path: t.path, files: t.files, subs: [] }, pat) });
+      t.subs.forEach(function (sb) { units.push({ name: t.name + "/" + sb.name, task: dirTask(sb, pat) }); });
+    });
+    var pool = (dyn ? units : tops).slice(), inbox = [], segs = [], msgs = [], log = [], assigns = [];
+    if (dyn) pool.sort(function (a, b) { return weight(b.task) - weight(a.task); });
+    function L(t, txt, kind) { log.push({ t: t, txt: txt, kind: kind || "sys" }); }
+
+    var t = 0;
+    if (!dyn) {
+      L(0, "MPI_Scatter: rank 0 deals " + tops.length + " directories round-robin to " + nR + " rank" + (nR > 1 ? "s" : ""), "mpi");
+      tops.forEach(function (top, k) {
+        var r = k % nR, arr = r === 0 ? 0 : LAT;
+        inbox.push({ t: arr, rank: r, top: top });
+        if (r !== 0) msgs.push({ t: arr, to: r, txt: "scatter /" + top.name + " \u2192 R" + r });
+      });
+      pool = [];
+      ranks.forEach(function (rk) { rk.pending = true; });
+    } else {
+      L(0, "Master\u2013worker: rank 0 hands out " + units.length + " directories, largest first, and serves requests", "mpi");
+      for (i = 0; i < nR; i++) {
+        var top0 = pool.shift(); if (!top0) break;
+        var a0 = i === 0 ? 0 : LAT;
+        inbox.push({ t: a0, rank: i, top: top0 }); ranks[i].pending = true;
+        if (i !== 0) msgs.push({ t: a0, to: i, txt: "send /" + top0.name + " \u2192 R" + i });
+      }
+    }
+
+    var guard = 0;
+    while (guard++ < 20000) {
+      // deliveries
+      inbox = inbox.filter(function (m) {
+        if (m.t > t) return true;
+        ranks[m.rank].q.push(m.top.task); ranks[m.rank].pending = false;
+        assigns.push({ t: t, rank: m.rank, name: m.top.name });
+        L(t, "R" + m.rank + " receives /" + m.top.name, "mpi");
+        return false;
+      });
+      // completions
+      ranks.forEach(function (rk, ri) {
+        rk.thr.forEach(function (th, ti) {
+          if (th.cur && th.end <= t) {
+            var task = th.cur, tag = "R" + ri + "\u00b7T" + ti;
+            if (task.type === "dir") {
+              task.children.forEach(function (c) { rk.q.push(c); });
+              L(t, tag + " getdents64(" + task.path + ") \u2192 " + task.children.length + " entries", "sys");
+            } else if (task.matches > 0) {
+              L(t, tag + " " + task.path + ": " + task.matches + " match" + (task.matches > 1 ? "es" : ""), "match");
+            }
+            th.cur = null;
+          }
+        });
+      });
+      // assignments
+      ranks.forEach(function (rk, ri) {
+        rk.thr.forEach(function (th, ti) {
+          if (!th.cur && rk.q.length) {
+            var task = rk.q.shift();
+            th.cur = task; th.end = t + task.cost;
+            segs.push({ r: ri, th: ti, s: t, e: t + task.cost, task: task });
+          }
+        });
+      });
+      // dynamic requests
+      if (dyn) {
+        ranks.forEach(function (rk, ri) {
+          if (!rk.pending && rk.q.length < nT && pool.length > 0) {
+            var top = pool.shift(), arr = ri === 0 ? t : t + 2 * LAT;
+            rk.pending = true; inbox.push({ t: arr, rank: ri, top: top });
+            if (ri !== 0) {
+              msgs.push({ t: t + LAT, to: 0, txt: "R" + ri + " asks R0 for work" });
+              msgs.push({ t: arr, to: ri, txt: "R0 sends /" + top.name + " \u2192 R" + ri });
+              L(t, "R" + ri + " is running low on work, asks R0", "mpi");
+            }
+          }
+        });
+      }
+      var busy = ranks.some(function (rk) { return rk.q.length || rk.thr.some(function (th) { return th.cur; }); });
+      if (!busy && !inbox.length && !pool.length) break;
+      t++;
+    }
+    var totalMatches = 0, filesScanned = 0;
+    segs.forEach(function (s) { if (s.task.type === "file") { filesScanned++; totalMatches += s.task.matches; } });
+    var end = t + LAT;
+    msgs.push({ t: end, to: 0, txt: "MPI_Reduce: partial counts \u2192 R0", reduce: true });
+    L(t, "MPI_Reduce: rank 0 sums the partial counts", "mpi");
+    L(end, "Done: " + totalMatches + " matches in " + filesScanned + " files", "done");
+    log.sort(function (a, b) { return a.t - b.t; });
+    return { segs: segs, msgs: msgs, log: log, assigns: assigns, total: end, matches: totalMatches, files: filesScanned, nR: nR, nT: nT };
+  }
+
+  /* ---------- state ---------- */
+  var S = { nR: 2, nT: 2, dyn: false, pat: "TODO", sim: null, t: 0, running: false, done: false, speed: 1, T1: 0, logShown: -1 };
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  function rebuild() {
+    var pat = S.pat || "TODO";
+    S.sim = simulate(S.nR, S.nT, S.dyn, pat);
+    S.T1 = simulate(1, 1, false, pat).total;
+    S.t = 0; S.running = false; S.done = false; S.logShown = -1;
+    sizeCanvas(); syncControls(); frame(0, true);
+  }
+
+  /* ---------- controls ---------- */
+  function seg(boxId, vals, cur, fn, fmt) {
+    var box = $(boxId); box.innerHTML = "";
+    vals.forEach(function (v) {
+      var b = document.createElement("button"); b.textContent = fmt ? fmt(v) : v;
+      b.className = v === cur ? "on" : ""; b.onclick = function () { fn(v); };
+      box.appendChild(b);
+    });
+  }
+  function buildControls() {
+    seg("ranks", [1, 2, 3, 4], S.nR, function (v) { S.nR = v; buildControls(); rebuild(); });
+    seg("threads", [1, 2, 3, 4], S.nT, function (v) { S.nT = v; buildControls(); rebuild(); });
+    seg("dist", [false, true], S.dyn, function (v) { S.dyn = v; buildControls(); rebuild(); }, function (v) { return v ? "Dynamic (on request)" : "Static (round-robin)"; });
+    var pb = $("presets"); pb.innerHTML = "";
+    ["TODO", "malloc", "mutex", "errno"].forEach(function (p) {
+      var b = document.createElement("button"); b.className = "chip" + (S.pat === p ? " on" : ""); b.textContent = p;
+      b.onclick = function () { $("pat").value = p; S.pat = p; buildControls(); rebuild(); };
+      pb.appendChild(b);
+    });
+  }
+  function buildSpeeds() {
+    SPEEDS.forEach(function (sp) {
+      var b = document.createElement("button"); b.textContent = sp + "x"; b.dataset.sp = sp;
+      b.onclick = function () { S.speed = sp; syncControls(); };
+      $("speeds").appendChild(b);
+    });
+  }
+  function syncControls() {
+    $("play").textContent = S.running ? "Pause" : (S.done ? "Replay" : "Play");
+    $("play").className = "big" + (S.running ? " on" : "");
+    Array.prototype.forEach.call($("speeds").querySelectorAll("button"), function (b) { b.className = parseFloat(b.dataset.sp) === S.speed ? "on" : ""; });
+    $("desc").textContent = S.dyn
+      ? "Rank 0 hands out directories and subdirectories, biggest first. A rank running low on work asks rank 0 for the next one, so the load evens out."
+      : "Rank 0 deals the top-level directories out round-robin up front. A rank with a big directory keeps working after the others finish.";
+  }
+  $("pat").oninput = function () { S.pat = $("pat").value.trim(); buildControls(); rebuild(); };
+  $("play").onclick = function () { if (S.done) { S.t = 0; S.done = false; } S.running = !S.running; syncControls(); };
+  $("restart").onclick = function () { S.t = 0; S.running = false; S.done = false; S.logShown = -1; syncControls(); frame(0, true); };
+  $("finish").onclick = function () { S.t = S.sim.total; S.running = false; S.done = true; syncControls(); frame(0, true); };
+
+  /* ---------- canvas ---------- */
+  var cv = $("cv"), ctx = cv.getContext("2d");
+  var LBL = 58, LANE = 18, LGAP = 3, RGAP = 9, AX = 20, MPI = 14, dpr = 1, cssW = 600, cssH = 200, bx = LBL, bw = 400, lanes = [];
+
+  function sizeCanvas() {
+    dpr = window.devicePixelRatio || 1;
+    cssW = Math.max(420, cv.parentElement.clientWidth);
+    lanes = [];
+    var y = AX + MPI + 10;
+    for (var r = 0; r < S.nR; r++) {
+      for (var t = 0; t < S.nT; t++) { lanes.push({ r: r, th: t, y: y }); y += LANE + LGAP; }
+      y += RGAP;
+    }
+    cssH = y + 4;
+    cv.style.width = cssW + "px"; cv.style.height = cssH + "px";
+    cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+    bw = cssW - bx - 12;
+  }
+  function draw() {
+    var sim = S.sim, total = Math.max(1, sim.total), ppt = bw / total, t = S.t;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cssW, cssH);
+    ctx.textBaseline = "middle"; ctx.font = "10px Outfit, system-ui, sans-serif";
+
+    var step = total > 400 ? 50 : total > 200 ? 25 : total > 100 ? 10 : total > 40 ? 5 : 2;
+    for (var k = 0; k <= total; k += step) {
+      var tx = bx + k * ppt; ctx.strokeStyle = "#50407a";
+      ctx.beginPath(); ctx.moveTo(tx + .5, AX - 6); ctx.lineTo(tx + .5, AX - 1); ctx.stroke();
+      ctx.fillStyle = "#7a6fa0"; var s = String(k); ctx.fillText(s, tx - ctx.measureText(s).width / 2, 8);
+    }
+    // MPI lane
+    var my = AX + 2;
+    ctx.fillStyle = "#7a6fa0"; ctx.font = "11px Outfit, system-ui, sans-serif"; ctx.fillText("MPI", 4, my + MPI / 2);
+    ctx.fillStyle = "#140a24"; ctx.fillRect(bx, my, bw, MPI); ctx.strokeStyle = "#28143f"; ctx.strokeRect(bx + .5, my + .5, bw - 1, MPI - 1);
+    sim.msgs.forEach(function (m) {
+      if (m.t > t) return;
+      var x = bx + m.t * ppt, cy = my + MPI / 2;
+      ctx.fillStyle = m.reduce ? "#e6e6ff" : RC[m.to % 4];
+      ctx.beginPath(); ctx.moveTo(x, cy - 5); ctx.lineTo(x + 5, cy); ctx.lineTo(x, cy + 5); ctx.lineTo(x - 5, cy); ctx.fill();
+    });
+
+    // lanes
+    lanes.forEach(function (ln) {
+      ctx.font = "11px Outfit, system-ui, sans-serif"; ctx.fillStyle = RC[ln.r % 4];
+      ctx.fillText("R" + ln.r + "\u00b7T" + ln.th, 4, ln.y + LANE / 2);
+      ctx.fillStyle = "#140a24"; ctx.fillRect(bx, ln.y, bw, LANE);
+    });
+    sim.segs.forEach(function (sg) {
+      if (sg.s >= t) return;
+      var ln = lanes[sg.r * S.nT + sg.th], e = Math.min(sg.e, t);
+      var x = bx + sg.s * ppt, w = Math.max(1, (e - sg.s) * ppt), col = RC[sg.r % 4];
+      if (sg.task.type === "file") {
+        ctx.fillStyle = col; ctx.fillRect(x, ln.y, w, LANE);
+        if (sg.task.matches > 0 && sg.e <= t) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x + w - 4, ln.y + LANE / 2, 2.4, 0, 6.3); ctx.fill(); }
+      } else {
+        ctx.fillStyle = "#140a24"; ctx.fillRect(x, ln.y, w, LANE);
+        ctx.save(); ctx.beginPath(); ctx.rect(x, ln.y, w, LANE); ctx.clip();
+        ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+        for (var xx = x - LANE; xx < x + w; xx += 5) { ctx.beginPath(); ctx.moveTo(xx, ln.y + LANE); ctx.lineTo(xx + LANE, ln.y); ctx.stroke(); }
+        ctx.restore(); ctx.lineWidth = 1;
+      }
+      ctx.strokeStyle = "rgba(8,8,24,.9)"; ctx.strokeRect(x + .5, ln.y + .5, Math.max(0, w - 1), LANE - 1);
+    });
+    lanes.forEach(function (ln) { ctx.strokeStyle = "#28143f"; ctx.strokeRect(bx + .5, ln.y + .5, bw - 1, LANE - 1); });
+
+    // playhead
+    var cx = bx + t * ppt, bot = lanes[lanes.length - 1].y + LANE + 2;
+    ctx.strokeStyle = "rgba(255,50,50,.85)"; ctx.beginPath(); ctx.moveTo(cx + .5, AX - 2); ctx.lineTo(cx + .5, bot); ctx.stroke();
+    ctx.fillStyle = "#ff4646"; ctx.beginPath(); ctx.moveTo(cx - 5, AX - 2); ctx.lineTo(cx + 5, AX - 2); ctx.lineTo(cx, AX + 5); ctx.fill();
+  }
+
+  cv.addEventListener("mousemove", function (ev) {
+    var rc = cv.getBoundingClientRect(), x = ev.clientX - rc.left, y = ev.clientY - rc.top, sim = S.sim;
+    var tt = (x - bx) / (bw / Math.max(1, sim.total)), out = "";
+    if (y >= AX + 2 && y <= AX + 2 + MPI) {
+      var bestM = null, bd = 1e9;
+      sim.msgs.forEach(function (m) { if (m.t <= S.t && Math.abs(m.t - tt) < bd) { bd = Math.abs(m.t - tt); bestM = m; } });
+      if (bestM && bd < 3) out = "t=" + bestM.t + "  " + bestM.txt;
+    } else {
+      lanes.forEach(function (ln) {
+        if (y < ln.y || y > ln.y + LANE) return;
+        sim.segs.forEach(function (sg) {
+          if (sg.r === ln.r && sg.th === ln.th && tt >= sg.s && tt < sg.e && sg.s < S.t) {
+            var tk = sg.task;
+            out = "R" + ln.r + "\u00b7T" + ln.th + "  t=" + sg.s + "\u2013" + sg.e + "  " +
+              (tk.type === "dir" ? "getdents64 " + tk.path + " (" + tk.children.length + " entries)" : "scan " + tk.path + (tk.matches ? " \u2192 " + tk.matches + " match" + (tk.matches > 1 ? "es" : "") : " \u2192 no match"));
+          }
+        });
+      });
+    }
+    $("hover").textContent = out || "Hover a block to see what that thread was doing.";
+  });
+
+  /* ---------- side panels ---------- */
+  function drawPanels() {
+    var sim = S.sim, t = S.t, shownFiles = 0, shownMatch = 0;
+    var per = [], r;
+    for (r = 0; r < sim.nR; r++) per.push({ files: 0, matches: 0, busy: 0, dirs: [] });
+    sim.segs.forEach(function (sg) {
+      if (sg.s >= t) return;
+      var p = per[sg.r]; p.busy += Math.min(sg.e, t) - sg.s;
+      if (sg.e <= t && sg.task.type === "file") { p.files++; p.matches += sg.task.matches; shownFiles++; shownMatch += sg.task.matches; }
+    });
+    sim.assigns.forEach(function (a) { if (a.t <= t) per[a.rank].dirs.push(a.name); });
+    var html = "";
+    per.forEach(function (p, i) {
+      var util = t > 0 ? Math.min(1, p.busy / (sim.nT * t)) : 0;
+      html += '<tr><td><span class="dot" style="background:' + RC[i % 4] + '"></span> R' + i + "</td><td>" + (p.dirs.length ? esc(p.dirs.join(", ")) : '<span style="color:var(--dim)">none yet</span>') +
+        "</td><td>" + p.files + "</td><td>" + p.matches + '</td><td>' + Math.round(util * 100) + '%<div class="bar"><span style="width:' + Math.round(util * 100) + "%;background:" + RC[i % 4] + '"></span></div></td></tr>';
+    });
+    $("rk").innerHTML = html;
+    $("clock").textContent = "t = " + Math.floor(t) + " / " + sim.total + "  \u00b7  files " + shownFiles + "/" + sim.files + "  \u00b7  matches " + shownMatch;
+
+    var n = 0; sim.log.forEach(function (l) { if (l.t <= t) n++; });
+    if (n !== S.logShown) {
+      var box = $("log"), h = "";
+      sim.log.slice(Math.max(0, n - 80), n).forEach(function (l) { h += '<div class="k-' + l.kind + '">' + ("t=" + l.t + "   ").slice(0, 6) + esc(l.txt) + "</div>"; });
+      box.innerHTML = h; box.scrollTop = box.scrollHeight; S.logShown = n;
+    }
+
+    var res = $("result");
+    if (S.done) {
+      var sp = S.T1 / sim.total, eff = sp / (sim.nR * sim.nT);
+      res.innerHTML = "<div><b>" + sim.matches + " matches</b> in " + sim.files + " files</div>" +
+        "<div>Finished in " + sim.total + " ticks. One rank with one thread takes " + S.T1 + ".</div>" +
+        "<div>Speedup <b>" + sp.toFixed(2) + "x</b> on " + (sim.nR * sim.nT) + " thread" + (sim.nR * sim.nT > 1 ? "s" : "") + ", efficiency <b>" + Math.round(eff * 100) + "%</b></div>";
+    } else {
+      res.innerHTML = '<span style="color:var(--dim)">' + TOTAL_FILES + " files in " + TOPS.length + " top-level directories. Press Play to start the search.</span>";
+    }
+  }
+
+  /* ---------- loop ---------- */
+  var last = 0;
+  function frame(now, force) {
+    var dt = force ? 0 : Math.min(0.1, (now - last) / 1000);
+    if (S.running && !S.done) {
+      S.t += dt * S.speed * TICKS_PER_SEC;
+      if (S.t >= S.sim.total) { S.t = S.sim.total; S.done = true; S.running = false; syncControls(); }
+    }
+    draw(); drawPanels();
+  }
+  function loop(now) { frame(now); last = now; requestAnimationFrame(loop); }
+  var rz; window.addEventListener("resize", function () { clearTimeout(rz); rz = setTimeout(function () { sizeCanvas(); frame(0, true); }, 80); });
+
+  buildControls(); buildSpeeds(); rebuild();
+  requestAnimationFrame(function (n) { last = n; loop(n); });
+})();
+</script>
+</body>
+</html>
